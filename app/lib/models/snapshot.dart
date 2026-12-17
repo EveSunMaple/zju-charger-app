@@ -253,15 +253,13 @@ class ChargerSnapshot {
     String source = 'asset',
   }) {
     final fetchedAtText = json['fetched_at'] as String? ?? '';
-    final parsedFetchedAt = DateTime.tryParse(
-      fetchedAtText.replaceFirst(' ', 'T'),
-    );
+    final parsedFetchedAt = _parseDateTime(fetchedAtText);
     return ChargerSnapshot(
       scope: json['scope'] as String? ?? '',
       campuses: (json['campuses'] as List<dynamic>? ?? [])
           .map((item) => item.toString())
           .toList(growable: false),
-      fetchedAt: parsedFetchedAt ?? DateTime.now(),
+      fetchedAt: parsedFetchedAt ?? DateTime.now().toUtc(),
       stationCount: _asInt(json['station_count']),
       deviceCount: _asInt(json['device_count']),
       portTotal: _asInt(json['port_total']),
@@ -299,5 +297,22 @@ double? _asNullableDouble(dynamic value) {
 
 DateTime? _parseDateTime(String? value) {
   if (value == null || value.isEmpty) return null;
-  return DateTime.tryParse(value.replaceFirst(' ', 'T'));
+  final trimmed = value.trim();
+  if (trimmed.isEmpty) return null;
+  final hasZone = RegExp(r'(Z|[+-]\d\d:?\d\d)$').hasMatch(trimmed);
+  if (hasZone) return DateTime.tryParse(trimmed)?.toUtc();
+  final naive = DateTime.tryParse(trimmed.replaceFirst(' ', 'T'));
+  if (naive == null) return null;
+  // The collector writes Beijing wall-clock time without an offset.
+  // Interpret it as UTC+8 instead of the phone's local timezone.
+  return DateTime.utc(
+    naive.year,
+    naive.month,
+    naive.day,
+    naive.hour,
+    naive.minute,
+    naive.second,
+    naive.millisecond,
+    naive.microsecond,
+  ).subtract(const Duration(hours: 8));
 }

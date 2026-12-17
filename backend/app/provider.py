@@ -38,6 +38,10 @@ FAULT_LABEL = {"7", "8", "9"}
 FAULT_HEAD = {9: 3, 12: 6, 13: 4}
 
 
+class UpstreamUnavailableError(RuntimeError):
+    """Raised when the upstream keeps failing and the circuit is open."""
+
+
 def now_str() -> str:
     return datetime.now(CST).strftime("%Y-%m-%d %H:%M:%S")
 
@@ -46,7 +50,11 @@ def load_stations(path: Path) -> list[dict]:
     stations: list[dict] = []
     with path.open(encoding="utf-8") as fp:
         for row in csv.DictReader(fp):
-            row["device_ids"] = [str(item) for item in json.loads(row["device_ids"])]
+            # Keep registry order but drop accidental repeats (upstream has
+            # at least one station listing a device twice).
+            row["device_ids"] = list(
+                dict.fromkeys(str(item) for item in json.loads(row["device_ids"]))
+            )
             row["campus_id"] = int(row.get("campus") or 0)
             row["campus_name"] = CAMPUS_NAME.get(row["campus_id"], "其他")
             stations.append(row)
@@ -382,16 +390,47 @@ class UpstreamClient:
         self._device_limiter = IntervalLimiter(settings.device_interval)
         self._power_limiter = IntervalLimiter(settings.power_interval)
         self.throttled = 0
+        self._network_failures = 0
+        self._circuit_open_until = 0.0
+
+    @property
+    def circuit_open(self) -> bool:
+        return time.monotonic() < self._circuit_open_until
 
     async def close(self) -> None:
         await self._device_limiter.close()
         await self._power_limiter.close()
         await self._client.aclose()
 
+    def _check_circuit(self) -> None:
+        if self.circuit_open:
+            raise UpstreamUnavailableError("upstream circuit is open")
+
+    def _record_transport_failure(self, exc: Exception) -> None:
+        self._network_failures += 1
+        if self._network_failures >= self.settings.network_failure_threshold:
+            self._circuit_open_until = time.monotonic() + self.settings.circuit_cooldown
+            log.error(
+                "upstream circuit opened after %s consecutive failures: %s",
+                self._network_failures,
+                exc,
+            )
+
+    def _reset_transport_failures(self) -> None:
+        self._network_failures = 0
+        self._circuit_open_until = 0.0
+
     async def _request(self, url: str, data: dict) -> dict:
-        response = await self._client.post(url, data=data)
-        response.raise_for_status()
-        return response.json()
+        self._check_circuit()
+        try:
+            response = await self._client.post(url, data=data)
+            response.raise_for_status()
+            payload = response.json()
+        except Exception as exc:
+            self._record_transport_failure(exc)
+            raise
+        self._reset_transport_failures()
+        return payload
 
     async def fetch_device(
         self,
@@ -399,16 +438,25 @@ class UpstreamClient:
         priority: int = 10,
     ) -> tuple[dict | None, str | None]:
         data = {"areaId": self.settings.area_id, "devaddress": devaddress}
-        wait = 5.0
+        throttle_wait = 5.0
+        network_wait = 1.0
         last_message = None
+        had_network_error = False
         for attempt in range(self.settings.max_retries):
+            if self.circuit_open:
+                return None, "network_error"
             await self._device_limiter.wait(priority)
             try:
                 payload = await self._request(self.settings.upstream_device_url, data)
+            except UpstreamUnavailableError:
+                return None, "network_error"
             except Exception as exc:
+                had_network_error = True
                 log.warning("%s network error: %s", devaddress, exc)
-                await asyncio.sleep(wait)
-                wait = min(wait * 2, 60)
+                if self.circuit_open:
+                    return None, "network_error"
+                await asyncio.sleep(network_wait)
+                network_wait = min(network_wait * 2, 10)
                 continue
 
             if payload.get("success") in (True, "true", 1) and isinstance(
@@ -431,9 +479,12 @@ class UpstreamClient:
             else:
                 log.warning("%s rejected: %s", devaddress, message)
                 return None, "error"
-            await asyncio.sleep(wait)
-            wait = min(wait * 2, 60)
-        return None, "error" if last_message else None
+            await asyncio.sleep(throttle_wait)
+            throttle_wait = min(throttle_wait * 2, 60)
+        return (
+            None,
+            "network_error" if had_network_error else ("error" if last_message else None),
+        )
 
     async def fetch_power(
         self,
@@ -442,16 +493,25 @@ class UpstreamClient:
         priority: int = 10,
     ) -> tuple[dict | None, str | None]:
         data = {"devaddress": devaddress, "devport": port}
-        wait = 5.0
+        throttle_wait = 5.0
+        network_wait = 1.0
         last_message = None
+        had_network_error = False
         for attempt in range(self.settings.max_retries):
+            if self.circuit_open:
+                return None, "network_error"
             await self._power_limiter.wait(priority)
             try:
                 payload = await self._request(self.settings.upstream_power_url, data)
+            except UpstreamUnavailableError:
+                return None, "network_error"
             except Exception as exc:
+                had_network_error = True
                 log.warning("%s/%s telemetry network error: %s", devaddress, port, exc)
-                await asyncio.sleep(wait)
-                wait = min(wait * 2, 60)
+                if self.circuit_open:
+                    return None, "network_error"
+                await asyncio.sleep(network_wait)
+                network_wait = min(network_wait * 2, 10)
                 continue
             if payload.get("success") in (True, "true", 1) and isinstance(
                 payload.get("obj"), dict
@@ -472,15 +532,22 @@ class UpstreamClient:
             else:
                 log.warning("%s/%s telemetry rejected: %s", devaddress, port, message)
                 return None, "error"
-            await asyncio.sleep(wait)
-            wait = min(wait * 2, 60)
-        return None, "error" if last_message else None
+            await asyncio.sleep(throttle_wait)
+            throttle_wait = min(throttle_wait * 2, 60)
+        return (
+            None,
+            "network_error" if had_network_error else ("error" if last_message else None),
+        )
 
     async def refresh_all(self, stations: list[dict]) -> tuple[dict, dict]:
         devices = unique_devices(stations)
         cache: dict[str, dict] = {}
         log.info("full refresh start: %s stations, %s devices", len(stations), len(devices))
         for index, devaddress in enumerate(devices, start=1):
+            if self.circuit_open:
+                raise UpstreamUnavailableError(
+                    "upstream unavailable; keeping the previous snapshot"
+                )
             obj, error = await self.fetch_device(devaddress)
             if obj:
                 cache[devaddress] = parse_device(obj)
@@ -489,9 +556,18 @@ class UpstreamClient:
             if index % 10 == 0 or index == len(devices):
                 log.info("status %s/%s", index, len(devices))
 
+        if self.circuit_open:
+            raise UpstreamUnavailableError(
+                "upstream unavailable during device scan; keeping previous snapshot"
+            )
         jobs = power_jobs(cache)[: self.settings.power_limit]
         power_map: dict[tuple[str, str], dict] = {}
         for index, (devaddress, port) in enumerate(jobs, start=1):
+            if self.circuit_open:
+                log.warning(
+                    "upstream circuit opened during power scan; keeping partial telemetry"
+                )
+                break
             obj, _ = await self.fetch_power(devaddress, port)
             if obj:
                 parsed = parse_tewlog(obj)
@@ -522,14 +598,27 @@ class UpstreamClient:
     async def refresh_station(self, station: dict) -> tuple[dict | None, int]:
         cache: dict[str, dict] = {}
         for devaddress in station["device_ids"]:
+            if self.circuit_open:
+                raise UpstreamUnavailableError(
+                    "upstream unavailable during station refresh"
+                )
             obj, error = await self.fetch_device(devaddress, priority=0)
             if obj:
                 cache[devaddress] = parse_device(obj)
             elif error == "offline":
                 cache[devaddress] = parse_offline(devaddress, "设备离线")
+        if self.circuit_open:
+            raise UpstreamUnavailableError(
+                "upstream unavailable during station scan"
+            )
         jobs = power_jobs(cache)[: self.settings.station_power_limit]
         power_map: dict[tuple[str, str], dict] = {}
         for devaddress, port in jobs:
+            if self.circuit_open:
+                log.warning(
+                    "upstream circuit opened during station power scan; keeping partial telemetry"
+                )
+                break
             obj, _ = await self.fetch_power(devaddress, port, priority=0)
             if obj:
                 parsed = parse_tewlog(obj)

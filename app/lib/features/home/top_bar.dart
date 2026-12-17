@@ -3,18 +3,26 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/format.dart';
 import '../../core/theme.dart';
-import '../../state/demo_state.dart';
+import '../../state/app_state.dart';
+import '../stations/station_search_sheet.dart';
 
 class TopBar extends ConsumerWidget {
   const TopBar({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(demoStateProvider);
+    final state = ref.watch(appStateProvider);
     final snapshot = state.snapshot;
     final stale = isSnapshotStale(snapshot.fetchedAt);
-    final statusText = state.simEnabled ? '模拟定位' : '演示位置';
-    final statusColor = state.simEnabled ? AppColors.warn : AppColors.fault;
+    final statusColor = switch (state.locationStatus) {
+      LocationStatus.live => AppColors.free,
+      LocationStatus.locating => AppColors.accent,
+      LocationStatus.unavailable => AppColors.warn,
+      LocationStatus.idle => AppColors.sub,
+      LocationStatus.denied ||
+      LocationStatus.deniedForever ||
+      LocationStatus.serviceDisabled => AppColors.fault,
+    };
     final sourceLabel = snapshot.source == 'api' ? '数据' : '快照';
 
     return Padding(
@@ -40,7 +48,16 @@ class TopBar extends ConsumerWidget {
               color: AppColors.text,
             ),
           ),
-          const SizedBox(width: 8),
+          IconButton(
+            tooltip: '搜索全部站点',
+            onPressed: () => showStationSearchSheet(context),
+            icon: const Icon(Icons.search_rounded, size: 20),
+            color: AppColors.sub,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+            visualDensity: VisualDensity.compact,
+          ),
+          const SizedBox(width: 2),
           Expanded(
             child: Align(
               alignment: Alignment.centerRight,
@@ -59,7 +76,7 @@ class TopBar extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(width: 6),
-                    Text(statusText, style: AppText.small),
+                    Text(state.locationLabel, style: AppText.small),
                     const Padding(
                       padding: EdgeInsets.symmetric(horizontal: 6),
                       child: Text('·', style: AppText.small),

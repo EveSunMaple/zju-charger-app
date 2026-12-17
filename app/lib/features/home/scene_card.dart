@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/format.dart';
 import '../../core/theme.dart';
-import '../../state/demo_state.dart';
+import '../../state/app_state.dart';
 import 'precise_panel.dart';
 import 'scene_model.dart';
 import 'scene_painter.dart';
@@ -29,7 +29,7 @@ class _SceneCardState extends ConsumerState<SceneCard>
   @override
   void initState() {
     super.initState();
-    final state = ref.read(demoStateProvider);
+    final state = ref.read(appStateProvider);
     _target = state.mode == SceneMode.topDown ? 1 : 0;
     _morph = AnimationController(
       vsync: this,
@@ -51,8 +51,8 @@ class _SceneCardState extends ConsumerState<SceneCard>
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(demoStateProvider);
-    ref.listen<DemoState>(demoStateProvider, (previous, next) {
+    final state = ref.watch(appStateProvider);
+    ref.listen<AppState>(appStateProvider, (previous, next) {
       final target = next.mode == SceneMode.topDown ? 1.0 : 0.0;
       if (target == _target) return;
       _target = target;
@@ -64,7 +64,11 @@ class _SceneCardState extends ConsumerState<SceneCard>
     });
 
     final key =
-        '${state.target.name}|${state.snapshot.fetchedAt.toIso8601String()}';
+        '${state.target.name}|'
+        '${state.snapshot.fetchedAt.toIso8601String()}|'
+        '${state.target.observedAt?.toIso8601String()}|'
+        '${state.target.free}/${state.target.busy}/'
+        '${state.target.float}/${state.target.fault}';
     if (key != _modelKey) {
       _modelKey = key;
       _model = buildSceneModel(state.target);

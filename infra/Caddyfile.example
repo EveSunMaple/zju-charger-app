@@ -1,4 +1,7 @@
+# Add this site under a new file, or merge only this block into an existing
+# Caddyfile. Do not overwrite an existing Caddyfile or another site's routes.
+# Replace the domain and keep the upstream port in sync with infra/.env.
 charger.example.com {
-    encode gzip
-    reverse_proxy 127.0.0.1:8000
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:18080
 }

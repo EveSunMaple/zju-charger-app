@@ -2,14 +2,22 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 class LocalStore {
-  LocalStore._(this._prefs, this.deviceId, this._favorites, this._reminders);
+  LocalStore._(
+    this._prefs,
+    this.deviceId,
+    this._favorites,
+    this._reminders,
+    this.preferredCampusId,
+  );
 
   static const _deviceKey = 'zju_charger_device_id';
   static const _favoritesKey = 'zju_charger_favorites';
   static const _remindersKey = 'zju_charger_reminders';
+  static const _campusKey = 'zju_charger_fallback_campus';
 
   final SharedPreferences? _prefs;
   final String deviceId;
+  int? preferredCampusId;
   final Set<String> _favorites;
   final Set<String> _reminders;
 
@@ -28,11 +36,12 @@ class LocalStore {
       deviceId,
       prefs.getStringList(_favoritesKey)?.toSet() ?? <String>{},
       prefs.getStringList(_remindersKey)?.toSet() ?? <String>{},
+      prefs.getInt(_campusKey),
     );
   }
 
   factory LocalStore.memory() {
-    return LocalStore._(null, const Uuid().v4(), <String>{}, <String>{});
+    return LocalStore._(null, const Uuid().v4(), <String>{}, <String>{}, null);
   }
 
   Future<bool> toggleFavorite(String name) async {
@@ -54,5 +63,10 @@ class LocalStore {
       ..clear()
       ..addAll(names);
     await _prefs?.setStringList(_remindersKey, _reminders.toList()..sort());
+  }
+
+  Future<void> setPreferredCampus(int campusId) async {
+    preferredCampusId = campusId;
+    await _prefs?.setInt(_campusKey, campusId);
   }
 }

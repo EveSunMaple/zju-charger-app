@@ -28,6 +28,8 @@
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>用于连接本地开发服务器</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>用于计算你与附近充电桩的距离、方向和最近有空位的站点。</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

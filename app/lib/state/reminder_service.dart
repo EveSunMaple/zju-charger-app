@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/push_service.dart';
 import '../data/snapshot_repository.dart';
-import 'demo_state.dart';
+import 'app_state.dart';
 import 'preferences_state.dart';
 
 class ReminderService {

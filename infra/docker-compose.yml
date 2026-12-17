@@ -1,3 +1,5 @@
+name: zju-charger
+
 services:
   api:
     build:
@@ -7,16 +9,28 @@ services:
     volumes:
       - ../backend/data:/app/data
     ports:
-      - "127.0.0.1:8000:8000"
+      # Only this host's loopback is published. Change the left-hand port in
+      # infra/.env if 18080 is already used by another service.
+      - "127.0.0.1:${ZJU_CHARGER_API_PORT:-18080}:8000"
     restart: unless-stopped
     init: true
+    stop_grace_period: 20s
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     healthcheck:
       test:
         - CMD
         - python
         - -c
-        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=3)"
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 90s
+      # First full scan normally takes 3-4 minutes; /readyz stays 503 until a
+      # fresh snapshot is ready, so avoid marking the container unhealthy early.
+      start_period: 420s

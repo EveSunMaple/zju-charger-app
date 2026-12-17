@@ -34,7 +34,7 @@ def _env_bool(name: str, default: bool = False) -> bool:
 @dataclass(frozen=True)
 class Settings:
     app_name: str = "ZJU Charger API"
-    version: str = "0.2.0"
+    version: str = "0.3.0"
     host: str = os.getenv("APP_HOST", "0.0.0.0")
     port: int = _env_int("APP_PORT", 8000)
     log_level: str = os.getenv("LOG_LEVEL", "INFO")
@@ -58,8 +58,13 @@ class Settings:
     max_retries: int = _env_int("UPSTREAM_MAX_RETRIES", 6)
     device_interval: float = _env_float("UPSTREAM_DEVICE_INTERVAL", 1.2)
     power_interval: float = _env_float("UPSTREAM_POWER_INTERVAL", 0.25)
+    network_failure_threshold: int = _env_int(
+        "UPSTREAM_NETWORK_FAILURE_THRESHOLD", 3
+    )
+    circuit_cooldown: float = _env_float("UPSTREAM_CIRCUIT_COOLDOWN_SECONDS", 30.0)
 
     refresh_interval: int = _env_int("REFRESH_INTERVAL_SECONDS", 60)
+    ready_max_age: int = _env_int("READY_MAX_AGE_SECONDS", 600)
     power_limit: int = _env_int("POWER_PORT_LIMIT", 200)
     station_power_limit: int = _env_int("STATION_POWER_PORT_LIMIT", 24)
     station_cooldown: int = _env_int("STATION_REFRESH_COOLDOWN_SECONDS", 30)

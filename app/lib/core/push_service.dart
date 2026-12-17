@@ -12,12 +12,15 @@ class PushService {
   final ValueNotifier<String?> openedStation = ValueNotifier<String?>(null);
 
   String? _token;
+  bool _initialized = false;
 
   String? get token => _token;
   bool get configured => _appKey.isNotEmpty || _debugToken.isNotEmpty;
   bool get available => _token != null && _token!.isNotEmpty;
 
   Future<void> init() async {
+    if (_initialized) return;
+    _initialized = true;
     if (_debugToken.isNotEmpty) {
       _token = _debugToken;
       return;

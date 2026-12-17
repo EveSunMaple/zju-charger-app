@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme.dart';
 import '../../models/snapshot.dart';
-import '../../state/demo_state.dart';
+import '../../state/app_state.dart';
 import 'nearby_list.dart';
 import 'radar_painter.dart';
 
@@ -14,11 +14,11 @@ class RadarCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(demoStateProvider);
+    final state = ref.watch(appStateProvider);
     final positions = state.positions;
 
     void select(Station station) {
-      ref.read(demoStateProvider.notifier).selectStation(station.name);
+      ref.read(appStateProvider.notifier).selectStation(station.name);
       onSelect(station);
     }
 

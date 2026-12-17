@@ -9,7 +9,8 @@ User=zju
 Group=zju
 WorkingDirectory=/opt/zju-charger/backend
 EnvironmentFile=/opt/zju-charger/backend/.env
-ExecStart=/opt/zju-charger/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+# Keep this loopback port free and in sync with the reverse proxy upstream.
+ExecStart=/opt/zju-charger/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 18080
 Restart=always
 RestartSec=5
 NoNewPrivileges=true

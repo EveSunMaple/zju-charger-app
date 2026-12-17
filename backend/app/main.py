@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from typing import Literal
 
@@ -59,7 +62,9 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["ETag"],
 )
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 
 def collector_of(request: Request) -> Collector:
@@ -72,6 +77,16 @@ def require_snapshot(collector: Collector) -> dict:
     return collector.current
 
 
+def snapshot_etag(snapshot: dict) -> str:
+    canonical = json.dumps(
+        snapshot,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return '"' + hashlib.sha256(canonical).hexdigest()[:24] + '"'
+
+
 @app.get("/")
 async def root():
     return {
@@ -79,24 +94,46 @@ async def root():
         "version": settings.version,
         "docs": "/docs",
         "snapshot": "/v1/snapshot",
+        "readiness": "/readyz",
     }
 
 
 @app.get("/healthz")
 async def healthz(request: Request):
     collector = collector_of(request)
+    ready, reason = collector.readiness()
     return {
         "ok": True,
-        "ready": collector.current is not None,
+        "ready": ready,
+        "reason": reason,
         "snapshot_age": collector.snapshot_age_seconds(),
         "refresh": collector.refresh_status()["full"],
     }
+
+
+@app.get("/readyz")
+async def readyz(request: Request):
+    collector = collector_of(request)
+    ready, reason = collector.readiness()
+    return JSONResponse(
+        status_code=200 if ready else 503,
+        content={
+            "ok": ready,
+            "reason": reason,
+            "snapshot_age": collector.snapshot_age_seconds(),
+            "ready_max_age": settings.ready_max_age,
+        },
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.get("/v1/meta")
 async def meta(request: Request):
     collector = collector_of(request)
     payload = collector.meta()
+    ready, reason = collector.readiness()
+    payload["ready"] = ready
+    payload["ready_reason"] = reason
     payload["refresh"] = collector.refresh_status()
     push_store: PushStore = request.app.state.push_store
     payload["push"] = {
@@ -111,9 +148,15 @@ async def meta(request: Request):
 async def snapshot(request: Request):
     collector = collector_of(request)
     current = require_snapshot(collector)
+    etag = snapshot_etag(current)
+    if_none_match = request.headers.get("if-none-match", "")
+    candidates = {item.strip() for item in if_none_match.split(",") if item.strip()}
+    headers = {"ETag": etag, "Cache-Control": "no-cache"}
+    if etag in candidates or f"W/{etag}" in candidates:
+        return Response(status_code=304, headers=headers)
     return JSONResponse(
         content=current,
-        headers={"Cache-Control": "no-store"},
+        headers=headers,
     )
 
 

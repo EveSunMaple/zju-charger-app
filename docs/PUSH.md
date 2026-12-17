@@ -1,6 +1,6 @@
 # 空位提醒与推送
 
-> 当前状态：代码路径已预留，默认 `PUSH_ENABLED=false` 空跑。真实 JPush/APNs/华为推送联调列为后续增强，不阻塞当前版本。原因与任务清单见 [BACKLOG.md](BACKLOG.md#后续增强jpush-真实推送)。
+> 当前状态：匿名订阅、事件检测和 JPush 发送代码已实现，默认 `PUSH_ENABLED=false` 空跑。真实 JPush/APNs/华为推送需要账号与真机联调，尚未做端到端验收，不阻塞找桩/定位/导航等核心功能。任务与验收清单见 [BACKLOG.md](BACKLOG.md#后续增强jpush-真实推送)。
 
 ## 产品范围
 
@@ -116,7 +116,7 @@ cd app
 flutter test
 ```
 
-覆盖：本地收藏/提醒持久化、通知点击选站、Widget 渲染。
+覆盖：本地收藏/提醒持久化、通知点击选站、定位状态流、搜索/设置面板与 Widget 渲染。
 
 ## 已知限制
 

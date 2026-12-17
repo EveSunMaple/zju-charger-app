@@ -7,18 +7,23 @@ import 'geo.dart';
 Future<void> openAmapNavigation({
   required BuildContext context,
   required Station station,
-  required GeoPoint from,
+  GeoPoint? from,
 }) async {
-  final uri = Uri.https('uri.amap.com', '/navigation', {
-    'from':
-        '${from.lon.toStringAsFixed(6)},'
-        '${from.lat.toStringAsFixed(6)},我的位置',
+  final params = <String, String>{
     'to':
         '${station.lon.toStringAsFixed(6)},'
         '${station.lat.toStringAsFixed(6)},${station.name}',
     'mode': 'ride',
     'coordinate': 'gaode',
-  });
+  };
+  if (from != null) {
+    params['from'] =
+        '${from.lon.toStringAsFixed(6)},'
+        '${from.lat.toStringAsFixed(6)},我的位置';
+  }
+  // On mobile, omitting `from` asks AMap to use the phone's own current
+  // location. Never send a campus-centre estimate as if it were GPS.
+  final uri = Uri.https('uri.amap.com', '/navigation', params);
   try {
     final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!opened && context.mounted) {

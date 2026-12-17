@@ -216,6 +216,17 @@ class Collector:
             "refresh_interval": self.settings.refresh_interval,
         }
 
+    def readiness(self) -> tuple[bool, str | None]:
+        """Whether the service is safe to put behind a load balancer."""
+        if not self.current:
+            return False, "snapshot_missing"
+        age = self.snapshot_age_seconds()
+        if age is None:
+            return False, "snapshot_time_invalid"
+        if age > self.settings.ready_max_age:
+            return False, "snapshot_stale"
+        return True, None
+
     def refresh_status(self) -> dict:
         return {
             "full": {

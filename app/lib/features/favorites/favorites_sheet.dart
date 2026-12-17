@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/format.dart';
 import '../../core/theme.dart';
-import '../../state/demo_state.dart';
+import '../../state/app_state.dart';
 import '../../state/preferences_state.dart';
 import '../../state/reminder_service.dart';
 
@@ -22,7 +22,7 @@ class _FavoritesSheet extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(demoStateProvider);
+    final state = ref.watch(appStateProvider);
     final prefs = ref.watch(stationPrefsProvider);
     final reminderService = ref.watch(reminderServiceProvider);
     final positions = state.positions;
@@ -99,7 +99,7 @@ class _FavoritesSheet extends ConsumerWidget {
                     reminderAvailable: reminderService.available || reminder,
                     onSelect: () {
                       ref
-                          .read(demoStateProvider.notifier)
+                          .read(appStateProvider.notifier)
                           .selectStation(item.station.name);
                       Navigator.of(context).pop();
                     },

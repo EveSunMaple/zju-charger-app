@@ -33,9 +33,17 @@ String formatAge(DateTime fetchedAt, {DateTime? now}) {
 }
 
 String formatSnapshotTime(DateTime fetchedAt) {
-  final hh = fetchedAt.hour.toString().padLeft(2, '0');
-  final mm = fetchedAt.minute.toString().padLeft(2, '0');
+  final local = fetchedAt.toLocal();
+  final hh = local.hour.toString().padLeft(2, '0');
+  final mm = local.minute.toString().padLeft(2, '0');
   return '$hh:$mm';
+}
+
+String formatTimestamp(DateTime value) {
+  final local = value.toLocal();
+  String two(int number) => number.toString().padLeft(2, '0');
+  return '${local.year}-${two(local.month)}-${two(local.day)} '
+      '${two(local.hour)}:${two(local.minute)}:${two(local.second)}';
 }
 
 bool isSnapshotStale(DateTime fetchedAt, {DateTime? now}) {

@@ -3,6 +3,7 @@ __pycache__/
 *.py[cod]
 .DS_Store
 backend/.env
+infra/.env
 backend/data/snapshot.json
 backend/data/*.tmp
 node_modules/

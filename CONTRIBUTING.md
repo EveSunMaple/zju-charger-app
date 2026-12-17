@@ -3,7 +3,7 @@
 ## 开始前
 
 1. 阅读 [README](README.md) 的快速开始和目录结构。
-2. 确认 Flutter 3.47.8、Xcode 27 或 Android SDK 环境可用。
+2. 确认 Flutter 3.50.0（Dart 3.14+）、Xcode 27 或 Android SDK 36 环境可用。
 3. 从最新 `main` 创建分支：
 
 ```bash

@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import '../../core/geo.dart';
 import '../../core/theme.dart';
 import '../../models/snapshot.dart';
-import '../../state/demo_state.dart';
+import '../../state/app_state.dart';
 
 const radarSize = 212.0;
 const _center = 106.0;

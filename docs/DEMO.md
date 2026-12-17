@@ -1,110 +1,112 @@
-# Demo 说明
+# 功能与交互说明
 
-## 目标
+本文描述当前可实际使用的主链路，以及怎么在模拟器/真机上验收。
 
-在 iOS 与 Android 模拟器上还原网页原型的主要体验：
+## 本轮 Android 模拟器实测
 
-- 自动锁定最近可用站点
-- 3D 点云桩体
-- 距离小于 25m 时逐点飞掠为 2D 俯视
-- 精密导航面板、雷达与附近列表
-- 功率/将满信息
-- 本地收藏、收藏夹、空位提醒
-- 单站刷新与站点数据年龄
-- 调试面板模拟定位
+以下截图来自最终 debug APK（`API_BASE_URL=http://10.0.2.2:18080`）在 Android 16 / API 36 模拟器上的实际运行。用 `adb emu geo fix 120.0836 30.2962` 注入 WGS-84 位置并授予定位权限后，页面显示 `已定位 ±5m`，自动选中最近的 `紫金港医学院C区`（约 840m、3 个空闲插口）。
 
-## 截图
+| 实时定位首页 | 全部站点搜索 | 定位与数据 |
+| --- | --- | --- |
+| ![实时定位首页](../screenshots/android_live_home.png) | ![全部站点](../screenshots/android_live_search.png) | ![定位与数据](../screenshots/android_live_settings.png) |
 
-| 3D 点云 | 2D 俯视 |
+同一轮还验证了单站刷新：服务端日志为 `POST .../refresh 202` → 轮询 `304`（ETag 未变）→ 新快照 `200`，实际空闲数从 2 变成 3，3D 视图中出现将满标记；设置面板显示在线服务地址、`在线数据服务`、快照时间和数据规模。
+
+拒绝系统定位权限后（`pm revoke` 后重新进入 App 并点 Don't allow），顶栏变为 `未授权定位`，横幅明确写着按紫金港校区中心估算，HERO 目标改为校区中心附近的可用站（不再伪装成真实 GPS）：![权限拒绝时的回退状态](../screenshots/android_live_denied.png)。
+
+iOS 模拟器（iPhone 18 Pro / iOS 27）也实际启动过 `flutter build ios --simulator --debug --no-codesign` 的产物：注入同一位置并授予定位权限后显示 `已定位 ±5m` 并自动选到 `紫金港医学院C区`。该次构建的 `API_BASE_URL` 是占位域名，所以数据来源诚实显示为快照 14:32；这验证了 iOS 的定位/渲染主链路，但不代表 iOS 真机推送已验证。![iOS 模拟器定位](../screenshots/ios_live_location.png)
+
+## 从打开到导航
+
+1. App 先显示随包快照（即时启动，不再等网络 8 秒和推送初始化）。
+2. 第一帧之后同时做三件事：请求/检查定位；如果构建时传了 `API_BASE_URL`，静默拉取 `/v1/snapshot`；初始化推送（默认关闭）。首屏随后会从「快照」切到「数据」。
+3. 允许定位后：
+   - 手机 GPS 的 WGS-84 通过标准算法转换成 GCJ-02（站点和高德 URI 用的坐标系），然后才计算距离和方向；
+   - 默认从“当前点最近且 `free > 0` 的站”开始自动锁定；没有空位的站不会被自动选中；
+   - 距离 <25m 进入 2D 俯视，>40m 才退回 3D（回差，避免 25–40m 间抖动）；
+   - 指南针可用时，精密面板的箭头按手机朝向旋转；没有指南针则显示“以正北为基准”。
+4. 不接受定位、系统定位关闭、权限永久拒绝或暂时拿不到位置时：
+   - 顶部出现明确提示（`定位权限已关闭` 等），不会伪装成已定位；
+   - 距离按默认校区中心估算，默认是站点最多的紫金港校区；定位与数据面板里可以切到玉泉/华家池；
+   - 导航链接**不传 `from`**，让高德使用手机自己的当前位置，不会把校区中心当 GPS 起点。
+5. 「刷新数据」：
+   - 在线模式 → POST 单站刷新，等 10–20 秒直到该站 `observed_at` / 数据变化；失败显示服务端原因（例如冷却倒计时）；
+   - 离线模式 → 如果配置了 API，就重新拉取完整快照，否则提示未配置服务；
+   - 下拉刷新 → 重新拉取完整快照；
+   - 每 30 秒带 ETag 条件轮询，服务端 304 时不重新下载整份快照。
+6. 全部站点：右上角放大镜打开，支持按站点/校区搜索、只看有空位、按距离/空闲数排序。
+7. 「定位与数据」（右下角按钮）：看权限、精度、服务地址、快照时间/年龄/规模，重新定位、刷新、切换回退校区。
+8. 收藏 / 收藏夹保存在本机；空位提醒需要后端推送配置和 JPush 凭据，没有时按钮明确不可用。
+
+## 界面状态怎么读
+
+| 位置 | 含义 |
 | --- | --- |
-| ![3D](../screenshots/demo_3d.png) | ![2D](../screenshots/demo_2d.png) |
+| 顶栏 `已定位 ±8m` | 已拿到真实 GPS，并换算为 GCJ-02；绿色点 |
+| 顶栏 `定位中…` | 正在请求权限或等待 GPS 首次定位 |
+| 顶栏 `未授权定位` / `定位权限已关闭` | 没有权限，当前距离来自校区中心估算 |
+| 顶栏 `数据 10:35 · 刚刚` | 来自 `/v1/snapshot`，时间来自服务器快照的 `fetched_at` |
+| 顶栏 `快照 10:35 · 2 小时前` | 使用内置离线快照或 API 不可达时的回退 |
+| HERO 标题 `最近有空位` | 系统根据当前位置自动选出的最近可用站 |
+| HERO 标题 `已选站点` | 用户手动从雷达/附近列表/搜索/通知选的目标，不会被位置刷新随便改掉 |
+| HERO 小字 `数据服务快照已过期` | 快照超过 5 分钟没有更新，请检查服务或刷新 |
+| 3D / 2D 角标 | 距离回差控制的视图，2D 下显示精密面板、功率与导航 |
 
-| 精密导航与功率 | 演示控制 |
-| --- | --- |
-| ![精密导航](../screenshots/demo_precise.png) | ![演示控制](../screenshots/demo_debug.png) |
+## 数据口径
 
-Android 16 / API 36 模拟器：
+- 站点时间 `observed_at` 是该站最近一次刷新开始写入的北京时间；全量 `fetched_at` 只在全量扫描完成时更新。单站刷新后两者可能不同，界面优先显示目标站的 `observed_at`。
+- 状态完全来自上游：`free/busy/float/storage/fault`；离线设备不计入可用插口。
+- 3D/2D 桩体数量与端口一一对应，但布局是生成的示意，不是现场实拍或真实几何位置。
+- 无账号、无跨设备收藏同步。匿名设备 ID 与推送 token 只在开启空位提醒时发给后端。
+- 不伪造“实时”：离线或过期时间原样显示；服务端返回种子数据时也会按真实时间提示过期。
 
-| 3D 点云 | 2D 俯视 |
-| --- | --- |
-| ![Android 3D](../screenshots/android_3d.png) | ![Android 2D](../screenshots/android_2d.png) |
+## 在模拟器里试定位
 
-| 精密导航与功率 | 演示控制 |
-| --- | --- |
-| ![Android 精密导航](../screenshots/android_precise.png) | ![Android 演示控制](../screenshots/android_debug.png) |
+### Android 模拟器
 
-## 运行
+先启动模拟器并安装 App。模拟器默认位置可能在 Google 总部，可以设置到紫金港附近（`adb emu geo fix` 的参数顺序是**经度 纬度**，WGS-84）：
 
-纯离线：
+```bash
+# 经度 120.0836 纬度 30.2962：大致在紫金港校区附近
+adb emu geo fix 120.0836 30.2962
+# 再点 App 里的「定位与数据」→「重新定位」，或杀掉重开
+```
+
+也可以直接用 Extended Controls → Location 设置。`adb emu geo fix` 发送的是 WGS-84，App 会转成 GCJ-02；不要期待页面经纬度原样等于输入值。
+
+或者用假定位服务跑自动化测试（不需要模拟器）：
 
 ```bash
 cd app
-flutter pub get
-open -a Simulator
-flutter run
+flutter test
 ```
 
-接实时后端：
+### iOS 模拟器
+
+Xcode 模拟器菜单 Features → Location → Custom Location，填入 WGS-84 经纬度（例如纬度 30.2962、经度 120.0836），授予位置权限后重新打开/重新定位。指南针在模拟器一般没有读数，此时界面会说明“以正北为基准”。
+
+## 自动化验证覆盖
 
 ```bash
-cd backend
-python3 -m venv .venv
-.venv/bin/pip install -r requirements-dev.txt
-cp .env.example .env
-.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
+cd app
+dart format --output=none --set-exit-if-changed lib test
+flutter analyze
+flutter test
 
-cd ../app
-flutter run -d "iPhone 18 Pro" \
-  --dart-define=API_BASE_URL=http://127.0.0.1:8000
+cd ../backend
+.venv/bin/pytest -q
 ```
 
-Android 模拟器把地址换成 `http://10.0.2.2:8000`。接口说明见 [BACKEND.md](BACKEND.md)。
-
-指定设备：
-
-```bash
-flutter devices
-flutter run -d "iPhone 18 Pro"
-```
-
-## 数据
-
-- 文件：`app/assets/data/snapshot.json`
-- 来源：网页原型 `data/snapshot.json`
-- 内容：35 站点 / 137 设备 / 1644 插口
-- 时间显示为快照的真实抓取时间，不伪造实时
-
-## 实现要点
-
-- 点云投影：`rotY → rotX → 透视`，FOV 950，舞台高度 330
-- 初始 3D 角度：`rotX=-50°`、`rotY=-15°`
-- morph：1.4s，`easeInOutCubic`，逐点错峰
-- 距离回差：进入 2D 阈值 25m，退出阈值 40m
-- 2D 态模型缩放 88%
-- 端口颜色：空闲绿、占用/浮充红、储物/故障灰；浮充标「满」
-- 雷达使用对数刻度，可点按切换站点
-- 空位提醒所需的匿名订阅尚未接入，当前只展示快照数据
+- Flutter 14 项：GCJ-02 转换、北京时间解析、快照计数、点云模型、真实定位自动选最近有空位、25/40m 回差、拒绝权限后的校区回退与满站排除、从系统设置返回不重复弹权限、ETag 304 缓存、冷却错误文案、收藏持久化、通知点击选站、375px 无 overflow、设置/搜索面板、2D 视图与手机朝向。
+- 后端 20 项：端口规则/功率单位、种子和注册表一致、注册表设备去重、传输熔断与全量中止、熔断恢复、就绪探针、快照保留、ETag/304/gzip、推送事件/冷却/旧快照跳过、设备订阅。
+- Android：`flutter build apk` 的构建结果另见 [ANDROID.md](ANDROID.md)。
 
 ## 已知限制
 
-- 没有真实 GPS，使用调试面板的模拟定位
-- 没有指南针传感器，指北针使用模拟方位
-- 未启动后端时自动回退离线快照；刷新按钮只同步服务端最新快照，不直接触发上游抓取
-- 3D 桩体为合成示意，不是实景结构
-- 全量刷新约 3-4 分钟，不是秒级实时
-- 单站刷新合并进全量快照，全量 `fetched_at` 不变，单站有 `observed_at`
-- 账号与跨设备同步永久不做；收藏和提醒只存在当前设备
-- iOS 模拟器与 Android 16 / API 36 模拟器已验证；真实 JPush 端到端与 HarmonyOS 后续
-- 地图按钮使用外部高德 URI，模拟器中会打开 Safari
-
-## 验收
-
-- 首页可滚动，无 overflow
-- 200m → 10m 触发 3D→2D
-- 10m → 200m 触发 2D→3D
-- 站点切换、端口颜色、空闲数、功率 chips 与快照一致
-- `flutter analyze` 通过
-- `flutter test` 通过（8 个测试）
-- 已在 375px 宽度下检查无 overflow
-- Android 通过 adb 实际点击和滚动验证
-- Android 构建说明见 [ANDROID.md](ANDROID.md)
+- 没有后端时只能用内置快照；要实时数据必须部署后端并用 `--dart-define=API_BASE_URL=https://...` 重建 APK。
+- 全量刷新约 3–4 分钟；单站约 10–20 秒。
+- 上游是未公开接口，随时可能变字段或限流；当前有超时、退避、熔断与旧快照保护。
+- JPush 真实推送、APNs、厂商通道和 iOS 真机权限尚未端到端验收。
+- iOS 模拟器 debug 无签名构建已成功（`flutter build ios --simulator --debug --no-codesign`），说明新增定位/指南针插件已接入；iOS 真机权限、指南针和签名尚未验收。`flutter_compass` 暂不支持 Swift Package Manager，因此 iOS 采用 SwiftPM + CocoaPods 混合集成，Flutter 会给出告警。
+- Android release 用 debug 签名，仅适合自用；上架要配正式 keystore。
+- 高德跳转依赖外部高德网页/App；模拟器没有高德 App 时会打开浏览器。

@@ -4,7 +4,7 @@ import '../../core/format.dart';
 import '../../core/station_metrics.dart';
 import '../../core/theme.dart';
 import '../../models/snapshot.dart';
-import '../../state/demo_state.dart';
+import '../../state/app_state.dart';
 
 class NearbyList extends StatelessWidget {
   const NearbyList({

@@ -5,7 +5,7 @@ import '../../core/format.dart';
 import '../../core/navigation.dart';
 import '../../core/theme.dart';
 import '../../models/snapshot.dart';
-import '../../state/demo_state.dart';
+import '../../state/app_state.dart';
 import '../../state/preferences_state.dart';
 import '../../state/reminder_service.dart';
 import '../favorites/favorites_sheet.dart';
@@ -15,7 +15,7 @@ class HeroCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(demoStateProvider);
+    final state = ref.watch(appStateProvider);
     final station = state.target;
     final hasFree = station.free > 0;
     final prefs = ref.watch(stationPrefsProvider);
@@ -25,6 +25,11 @@ class HeroCard extends ConsumerWidget {
     final ports = station.ports;
     final strip = ports.take(12).toList(growable: false);
     final remaining = ports.length - strip.length;
+    final targetUpdatedAt = state.target.observedAt ?? state.snapshot.fetchedAt;
+    final stale = isSnapshotStale(targetUpdatedAt);
+    final title = state.manualSelection
+        ? (hasFree ? '已选站点' : '已选站点 · 暂无空闲')
+        : (hasFree ? '最近有空位' : '附近站点 · 暂无空闲');
 
     return AppCard(
       child: Column(
@@ -38,7 +43,7 @@ class HeroCard extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      hasFree ? '最近可用' : '最近站点 · 暂无空闲',
+                      title,
                       style: AppText.heroLabel.copyWith(
                         color: hasFree ? AppColors.accent : AppColors.busy,
                       ),
@@ -117,9 +122,7 @@ class HeroCard extends ConsumerWidget {
                     width: 16,
                     height: 16,
                     decoration: BoxDecoration(
-                      color: port.kind == PortKind.free
-                          ? AppColors.free
-                          : AppColors.fault,
+                      color: _portColor(port.kind),
                       borderRadius: BorderRadius.circular(4.5),
                     ),
                   ),
@@ -139,7 +142,7 @@ class HeroCard extends ConsumerWidget {
                   onTap: () => openAmapNavigation(
                     context: context,
                     station: state.target,
-                    from: state.myPosition,
+                    from: state.hasLivePosition ? state.myPosition : null,
                   ),
                 ),
               ),
@@ -151,20 +154,12 @@ class HeroCard extends ConsumerWidget {
                   onTap: state.refreshing
                       ? null
                       : () async {
-                          final notifier = ref.read(demoStateProvider.notifier);
-                          final updated = state.snapshot.source == 'api'
-                              ? await notifier.refreshStation()
-                              : await notifier.refresh();
+                          final notifier = ref.read(appStateProvider.notifier);
+                          final result = await notifier.refreshCurrent();
                           if (!context.mounted) return;
-                          final message = updated
-                              ? (state.snapshot.source == 'api'
-                                    ? '当前站数据已刷新'
-                                    : '数据已更新')
-                              : (state.snapshot.source == 'api'
-                                    ? '刷新失败，请稍后重试'
-                                    : '演示快照无需刷新，数据未变化');
-                          ScaffoldMessenger.of(context)
-                              .showSnackBar(SnackBar(content: Text(message)));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(result.message)),
+                          );
                         },
                 ),
               ),
@@ -255,10 +250,15 @@ class HeroCard extends ConsumerWidget {
                   state.refreshing
                       ? '正在同步数据…'
                       : (state.snapshot.source == 'api'
-                            ? '实时数据 · 本桩 '
-                                  '${formatAge(state.target.observedAt ?? state.snapshot.fetchedAt)}'
-                            : '演示快照 · 数据来自离线文件'),
-                  style: AppText.tiny,
+                            ? (stale
+                                  ? '本桩数据已过期 · '
+                                        '${formatAge(targetUpdatedAt)}，请刷新'
+                                  : '实时数据 · 本桩 ${formatAge(targetUpdatedAt)}')
+                            : '离线快照 · 数据来自内置文件（'
+                                  '${formatAge(state.snapshot.fetchedAt)}）'),
+                  style: AppText.tiny.copyWith(
+                    color: stale ? AppColors.warn : AppColors.sub,
+                  ),
                 ),
               ),
             ],
@@ -267,6 +267,16 @@ class HeroCard extends ConsumerWidget {
       ),
     );
   }
+}
+
+Color _portColor(PortKind kind) {
+  return switch (kind) {
+    PortKind.free => AppColors.free,
+    PortKind.busy => AppColors.busy,
+    PortKind.float => AppColors.warn,
+    PortKind.storage => AppColors.storage,
+    PortKind.fault => AppColors.fault,
+  };
 }
 
 class _HeroButton extends StatelessWidget {

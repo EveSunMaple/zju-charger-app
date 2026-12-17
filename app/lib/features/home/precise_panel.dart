@@ -7,14 +7,14 @@ import '../../core/format.dart';
 import '../../core/navigation.dart';
 import '../../core/theme.dart';
 import '../../models/snapshot.dart';
-import '../../state/demo_state.dart';
+import '../../state/app_state.dart';
 
 class PrecisePanel extends ConsumerWidget {
   const PrecisePanel({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(demoStateProvider);
+    final state = ref.watch(appStateProvider);
     final station = state.target;
     final free = station.free;
     final hasFree = free > 0;
@@ -30,7 +30,10 @@ class PrecisePanel extends ConsumerWidget {
       children: [
         Row(
           children: [
-            _Compass(bearing: state.bearingToTarget),
+            _Compass(
+              relativeBearing: state.relativeBearing,
+              alignedToPhone: state.heading != null,
+            ),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
@@ -61,9 +64,14 @@ class PrecisePanel extends ConsumerWidget {
                     ],
                   ),
                   const SizedBox(height: 3),
-                  const Text(
-                    '按箭头方向前进 · 演示方位',
-                    style: TextStyle(fontSize: 11.5, color: AppColors.sub),
+                  Text(
+                    state.heading != null
+                        ? '按箭头方向前进 · 已对齐手机朝向'
+                        : '按箭头方向前进 · 以正北为基准',
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      color: AppColors.sub,
+                    ),
                   ),
                 ],
               ),
@@ -158,7 +166,7 @@ class PrecisePanel extends ConsumerWidget {
             onTap: () => openAmapNavigation(
               context: context,
               station: station,
-              from: state.myPosition,
+              from: state.hasLivePosition ? state.myPosition : null,
             ),
             child: const SizedBox(
               height: 46,
@@ -305,9 +313,10 @@ class _PowerChip extends StatelessWidget {
 }
 
 class _Compass extends StatelessWidget {
-  const _Compass({required this.bearing});
+  const _Compass({required this.relativeBearing, required this.alignedToPhone});
 
-  final double bearing;
+  final double relativeBearing;
+  final bool alignedToPhone;
 
   @override
   Widget build(BuildContext context) {
@@ -325,11 +334,11 @@ class _Compass extends StatelessWidget {
       child: Stack(
         alignment: Alignment.center,
         children: [
-          const Positioned(
+          Positioned(
             top: 4,
             child: Text(
-              '北',
-              style: TextStyle(
+              alignedToPhone ? '前' : '北',
+              style: const TextStyle(
                 fontSize: 9,
                 fontWeight: FontWeight.w700,
                 color: AppColors.sub,
@@ -338,7 +347,7 @@ class _Compass extends StatelessWidget {
           ),
           CustomPaint(
             size: const Size(26, 26),
-            painter: _NeedlePainter(bearing: bearing),
+            painter: _NeedlePainter(bearing: relativeBearing),
           ),
         ],
       ),
